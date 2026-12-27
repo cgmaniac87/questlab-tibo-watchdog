@@ -7,8 +7,8 @@ on:
     - cron: '*/10 * * * *'
   workflow_dispatch:
     inputs:
-      send_bootstrap:
-        description: '최초 가동 테스트 카드 강제 발송 (state.json이 비어있을 때)'
+      test_alert:
+        description: '현재 최신 시그널 기준 경보 카드 미리보기 발송'
         required: false
         default: 'true'
         type: boolean
@@ -41,8 +41,8 @@ jobs:
           MENTION_ON_SIGNAL: 'true'
         run: |
           EXTRA_FLAGS=""
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.send_bootstrap }}" = "true" ]; then
-            EXTRA_FLAGS="--send-bootstrap"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.test_alert }}" = "true" ]; then
+            EXTRA_FLAGS="--test-alert"
           fi
           python -X utf8 watchdog.py --state-file state.json $EXTRA_FLAGS
 
