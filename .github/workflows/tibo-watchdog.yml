@@ -1,0 +1,67 @@
+name: QuestLAB Tibo Watchdog
+
+on:
+  schedule:
+    # 10분마다 자동 감시 (Public 레포: 완전 무제한 무료)
+    # Private 레포 무료 2,000분 한도 내에서 쓰려면 '*/30 * * * *' (30분)으로 변경하세요.
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+    inputs:
+      send_bootstrap:
+        description: '최초 가동 테스트 카드 강제 발송 (state.json이 비어있을 때)'
+        required: false
+        default: 'true'
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tibo-watchdog
+  cancel-in-progress: false
+
+jobs:
+  check-tibo:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run Tibo Watchdog
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          # 3인 아지트 기본값: @everyone (역할 멘션 원하면 '<@&역할ID>', 무음이면 '')
+          DISCORD_MENTION: '@everyone'
+          # Tibo 예고 시그널에도 멘션 울리기 (리셋 전 남은 한도 소진용)
+          MENTION_ON_SIGNAL: 'true'
+        run: |
+          EXTRA_FLAGS=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.send_bootstrap }}" = "true" ]; then
+            EXTRA_FLAGS="--send-bootstrap"
+          fi
+          python -X utf8 watchdog.py --state-file state.json $EXTRA_FLAGS
+
+      - name: Keepalive & Commit state.json if changed
+        run: |
+          # 60일 비활성으로 인한 GitHub Actions 스케줄 자동 중지 방지:
+          # state.json이 바뀌었거나, 매월 1일 UTC 00:00~00:15에는 heartbeat.txt 갱신
+          DAY_TIME=$(date -u +"%d-%H-%M")
+          if [[ "$DAY_TIME" == 01-00-0* ]] || [[ "$DAY_TIME" == 01-00-10 ]]; then
+            date -u +"%Y-%m-%dT%H:%M:%SZ" > .keepalive
+          fi
+
+          if git status --porcelain | grep -qE 'state\.json|\.keepalive'; then
+            git config user.name "questlab-watchdog[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add state.json
+            [ -f .keepalive ] && git add .keepalive
+            git commit -m "chore(watchdog): update Tibo reset state"
+            git push
+          else
+            echo "No state changes to commit."
+          fi
